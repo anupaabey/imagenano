@@ -229,6 +229,15 @@ patch(next.id, {
               </div>
             )}
           </section>
+          
+          <section>
+  <label className="flex items-center gap-2 text-sm font-semibold">
+    <input type="checkbox" checked={recover} onChange={(e) => setRecover(e.target.checked)} className="accent-accent" />
+    Recover white product areas
+  </label>
+  <p className="mt-1 text-xs text-neutral-500">Restores product parts the AI removed. Works best on plain white backgrounds.</p>
+</section>
+          
 <section>
   <label className="block text-sm font-semibold">
     <span className="flex justify-between"><span>Solidify</span><span className="tabular-nums text-neutral-500">{solid}%</span></span>
@@ -236,6 +245,7 @@ patch(next.id, {
   </label>
   <p className="mt-1 text-xs text-neutral-500">Makes see-through parts of the product opaque. Raise it until the product looks solid.</p>
 </section>
+          
           <section>
             <h2 className="mb-2 text-sm font-semibold">Background</h2>
             <div className="flex items-center gap-2">
