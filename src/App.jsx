@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Upload, Download, Moon, Sun, Trash2, Loader2, AlertTriangle, Archive, Cpu, X } from 'lucide-react';
 import JSZip from 'jszip';
 import { removeBackground } from '@imgly/background-removal';
-import { renderOutput, SIZE } from './lib/pipeline';
+import { renderOutput, recoverProduct, SIZE } from './lib/pipeline';
 import BeforeAfter from './components/BeforeAfter';
 
 const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp'];
