@@ -34,32 +34,50 @@ function subjectBounds(img) {
  * Resize a transparent PNG cutout into a 500x500 WebP.
  * opts: { mode: 'contain'|'cover'|'stretch', padding: 0-20 (%), bg: null|'#rrggbb', quality: 0.5-1, trim: bool }
  */
-export async function renderOutput(cutBlob, { mode, padding, bg, quality, trim }) {
+export async function renderOutput(cutBlob, { mode, padding, bg, quality, trim, solid = 0 }) {
   const img = await loadImage(cutBlob);
   const full = { sx: 0, sy: 0, sw: img.naturalWidth, sh: img.naturalHeight };
   const { sx, sy, sw, sh } = trim && mode === 'contain' ? subjectBounds(img) : full;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = SIZE; canvas.height = SIZE;
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, SIZE, SIZE); }
+  // 1. Draw the cutout on a transparent layer
+  const layer = document.createElement('canvas');
+  layer.width = SIZE; layer.height = SIZE;
+  const lctx = layer.getContext('2d', { willReadFrequently: true });
+  lctx.imageSmoothingEnabled = true;
+  lctx.imageSmoothingQuality = 'high';
 
   if (mode === 'stretch') {
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, SIZE, SIZE);
+    lctx.drawImage(img, sx, sy, sw, sh, 0, 0, SIZE, SIZE);
   } else if (mode === 'cover') {
     const s = Math.max(SIZE / sw, SIZE / sh);
     const cw = SIZE / s, ch = SIZE / s;
-    ctx.drawImage(img, sx + (sw - cw) / 2, sy + (sh - ch) / 2, cw, ch, 0, 0, SIZE, SIZE);
+    lctx.drawImage(img, sx + (sw - cw) / 2, sy + (sh - ch) / 2, cw, ch, 0, 0, SIZE, SIZE);
   } else {
     const avail = SIZE * (1 - (2 * padding) / 100);
     const s = Math.min(avail / sw, avail / sh);
     const dw = sw * s, dh = sh * s;
-    ctx.drawImage(img, sx, sy, sw, sh, (SIZE - dw) / 2, (SIZE - dh) / 2, dw, dh);
+    lctx.drawImage(img, sx, sy, sw, sh, (SIZE - dw) / 2, (SIZE - dh) / 2, dw, dh);
   }
+
+  // 2. Solidify: push semi-transparent pixels toward opaque
+  if (solid > 0) {
+    const data = lctx.getImageData(0, 0, SIZE, SIZE);
+    const px = data.data;
+    const k = 1 / (1 - 0.8 * solid);
+    for (let i = 3; i < px.length; i += 4) {
+      if (px[i]) px[i] = Math.min(255, px[i] * k);
+    }
+    lctx.putImageData(data, 0, 0);
+  }
+
+  // 3. Composite onto the final canvas (with optional background color)
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE; canvas.height = SIZE;
+  const ctx = canvas.getContext('2d');
+  if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, SIZE, SIZE); }
+  ctx.drawImage(layer, 0, 0);
 
   const blob = await new Promise((res) => canvas.toBlob(res, 'image/webp', quality));
   if (!blob) throw new Error('Canvas export failed');
-  return blob; // blob.type !== 'image/webp' means the browser can't encode WebP (e.g. Safari)
+  return blob;
 }
