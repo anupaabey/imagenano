@@ -135,7 +135,7 @@ patch(next.id, {
   }, [settings, doneKey, patch]);
 
   // ---- cleanup ----
-  const revokeItem = (i) => [i.origUrl, i.cutUrl, i.outUrl].forEach((u) => u && URL.revokeObjectURL(u));
+ const revokeItem = (i) => [i.origUrl, i.cutUrl, i.fixedUrl, i.outUrl].forEach((u) => u && URL.revokeObjectURL(u));
   useEffect(() => () => itemsRef.current.forEach(revokeItem), []);
 
   const removeItem = (id) => {
