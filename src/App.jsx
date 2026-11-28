@@ -33,6 +33,7 @@ export default function App() {
 
   const bg = bgKind === 'transparent' ? null : bgKind === 'custom' ? customBg : bgKind;
   const settings = useMemo(() => ({ mode, padding, trim, bg, quality: quality / 100, solid: solid / 100 }), [mode, padding, trim, bg, quality, solid]);
+
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const busy = useRef(false);
@@ -74,14 +75,7 @@ export default function App() {
     const next = items.find((i) => i.status === 'queued');
     if (!next) return;
     busy.current = true;
-    let fixed = blob;
-try { fixed = await recoverProduct(next.file, blob, 18, 2); } catch { /* keep AI result */ }
-patch(next.id, {
-  status: 'done', cutBlob: blob, fixedBlob: fixed,
-  cutUrl: URL.createObjectURL(blob),
-  fixedUrl: fixed === blob ? null : URL.createObjectURL(fixed),
-  progress: 1, stage: 'Done',
-});
+    patch(next.id, { status: 'processing', stage: 'Loading model', progress: 0 });
     (async () => {
       try {
         if (gpu.current === null) {
@@ -104,7 +98,14 @@ patch(next.id, {
           try { blob = await run('gpu'); }
           catch { gpu.current = false; setBackend('WebAssembly (WebGPU failed)'); blob = await run('cpu'); }
         } else blob = await run('cpu');
-        patch(next.id, { status: 'done', cutBlob: blob, cutUrl: URL.createObjectURL(blob), progress: 1, stage: 'Done' });
+        let fixed = blob;
+        try { fixed = await recoverProduct(next.file, blob, 18, 2); } catch { /* keep AI result */ }
+        patch(next.id, {
+          status: 'done', cutBlob: blob, fixedBlob: fixed,
+          cutUrl: URL.createObjectURL(blob),
+          fixedUrl: fixed === blob ? null : URL.createObjectURL(fixed),
+          progress: 1, stage: 'Done',
+        });
       } catch (err) {
         patch(next.id, { status: 'error', error: err?.message || 'Processing failed' });
       } finally {
@@ -132,10 +133,10 @@ patch(next.id, {
       }
     }, 150);
     return () => { dead = true; clearTimeout(t); };
-  }, [settings, doneKey, patch]);
+  }, [settings, doneKey, patch, recover]);
 
   // ---- cleanup ----
- const revokeItem = (i) => [i.origUrl, i.cutUrl, i.fixedUrl, i.outUrl].forEach((u) => u && URL.revokeObjectURL(u));
+  const revokeItem = (i) => [i.origUrl, i.cutUrl, i.fixedUrl, i.outUrl].forEach((u) => u && URL.revokeObjectURL(u));
   useEffect(() => () => itemsRef.current.forEach(revokeItem), []);
 
   const removeItem = (id) => {
@@ -165,7 +166,7 @@ patch(next.id, {
       const blob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = 'cutouts-500.zip'; a.click();
+      a.href = url; a.download = 'cutouts-800.zip'; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
     } finally { setZipping(false); }
   };
@@ -229,23 +230,23 @@ patch(next.id, {
               </div>
             )}
           </section>
-          
+
           <section>
-  <label className="flex items-center gap-2 text-sm font-semibold">
-    <input type="checkbox" checked={recover} onChange={(e) => setRecover(e.target.checked)} className="accent-accent" />
-    Recover white product areas
-  </label>
-  <p className="mt-1 text-xs text-neutral-500">Restores product parts the AI removed. Works best on plain white backgrounds.</p>
-</section>
-          
-<section>
-  <label className="block text-sm font-semibold">
-    <span className="flex justify-between"><span>Solidify</span><span className="tabular-nums text-neutral-500">{solid}%</span></span>
-    <input type="range" min="0" max="100" value={solid} onChange={(e) => setSolid(+e.target.value)} className="mt-2 w-full accent-accent" />
-  </label>
-  <p className="mt-1 text-xs text-neutral-500">Makes see-through parts of the product opaque. Raise it until the product looks solid.</p>
-</section>
-          
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={recover} onChange={(e) => setRecover(e.target.checked)} className="accent-accent" />
+              Recover white product areas
+            </label>
+            <p className="mt-1 text-xs text-neutral-500">Restores product parts the AI removed. Works best on plain white backgrounds.</p>
+          </section>
+
+          <section>
+            <label className="block text-sm font-semibold">
+              <span className="flex justify-between"><span>Solidify</span><span className="tabular-nums text-neutral-500">{solid}%</span></span>
+              <input type="range" min="0" max="100" value={solid} onChange={(e) => setSolid(+e.target.value)} className="mt-2 w-full accent-accent" />
+            </label>
+            <p className="mt-1 text-xs text-neutral-500">Makes see-through parts opaque. Leave at 0 unless the product still looks faded.</p>
+          </section>
+
           <section>
             <h2 className="mb-2 text-sm font-semibold">Background</h2>
             <div className="flex items-center gap-2">
@@ -306,7 +307,7 @@ patch(next.id, {
               <div>
                 <h2 className="mb-2 text-sm font-semibold">Edge check <span className="font-normal text-neutral-500">· drag to compare</span></h2>
                 {selected.cutUrl ? (
-                 <BeforeAfter before={selected.origUrl} after={(recover && selected.fixedUrl) || selected.cutUrl} />
+                  <BeforeAfter before={selected.origUrl} after={(recover && selected.fixedUrl) || selected.cutUrl} />
                 ) : (
                   <div className="checker flex aspect-square items-center justify-center rounded-xl border border-neutral-200 dark:border-neutral-800">
                     <ProgressCard item={selected} />
