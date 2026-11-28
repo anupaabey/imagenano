@@ -1,4 +1,4 @@
-export const SIZE = 500;
+export const SIZE = 800;
 
 const loadImage = (blob) =>
   new Promise((resolve, reject) => {
