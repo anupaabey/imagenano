@@ -139,7 +139,7 @@ export default function App() {
   const reset = () => { items.forEach(revokeItem); setItems([]); setSelectedId(null); setErrors([]); };
 
   // ---- downloads ----
-  const outName = (it) => `${baseName(it.name)}-500.webp`;
+  const outName = (it) => `${baseName(it.name)}-800.webp`;
   const downloadOne = (it) => {
     const a = document.createElement('a');
     a.href = it.outUrl; a.download = outName(it); a.click();
