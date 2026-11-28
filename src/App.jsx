@@ -28,10 +28,10 @@ export default function App() {
   const [bgKind, setBgKind] = useState('transparent'); // transparent | #ffffff | #000000 | custom
   const [customBg, setCustomBg] = useState('#f4d35e');
   const [quality, setQuality] = useState(90);
+  const [solid, setSolid] = useState(0);
 
   const bg = bgKind === 'transparent' ? null : bgKind === 'custom' ? customBg : bgKind;
-  const settings = useMemo(() => ({ mode, padding, trim, bg, quality: quality / 100 }), [mode, padding, trim, bg, quality]);
-
+  const settings = useMemo(() => ({ mode, padding, trim, bg, quality: quality / 100, solid: solid / 100 }), [mode, padding, trim, bg, quality, solid]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const busy = useRef(false);
@@ -221,7 +221,13 @@ export default function App() {
               </div>
             )}
           </section>
-
+<section>
+  <label className="block text-sm font-semibold">
+    <span className="flex justify-between"><span>Solidify</span><span className="tabular-nums text-neutral-500">{solid}%</span></span>
+    <input type="range" min="0" max="100" value={solid} onChange={(e) => setSolid(+e.target.value)} className="mt-2 w-full accent-accent" />
+  </label>
+  <p className="mt-1 text-xs text-neutral-500">Makes see-through parts of the product opaque. Raise it until the product looks solid.</p>
+</section>
           <section>
             <h2 className="mb-2 text-sm font-semibold">Background</h2>
             <div className="flex items-center gap-2">
