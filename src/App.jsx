@@ -296,7 +296,7 @@ patch(next.id, {
               <div>
                 <h2 className="mb-2 text-sm font-semibold">Edge check <span className="font-normal text-neutral-500">· drag to compare</span></h2>
                 {selected.cutUrl ? (
-                  <BeforeAfter before={selected.origUrl} after={selected.cutUrl} />
+                 <BeforeAfter before={selected.origUrl} after={(recover && selected.fixedUrl) || selected.cutUrl} />
                 ) : (
                   <div className="checker flex aspect-square items-center justify-center rounded-xl border border-neutral-200 dark:border-neutral-800">
                     <ProgressCard item={selected} />
