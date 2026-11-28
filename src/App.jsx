@@ -82,7 +82,7 @@ export default function App() {
         }
         const run = (device) =>
           removeBackground(next.file, {
-            model: 'isnet_fp16',
+            model: 'isnet',
             device,
             output: { format: 'image/png', quality: 1 },
             progress: (key, cur, tot) =>
