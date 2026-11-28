@@ -29,6 +29,7 @@ export default function App() {
   const [customBg, setCustomBg] = useState('#f4d35e');
   const [quality, setQuality] = useState(90);
   const [solid, setSolid] = useState(0);
+  const [recover, setRecover] = useState(true);
 
   const bg = bgKind === 'transparent' ? null : bgKind === 'custom' ? customBg : bgKind;
   const settings = useMemo(() => ({ mode, padding, trim, bg, quality: quality / 100, solid: solid / 100 }), [mode, padding, trim, bg, quality, solid]);
@@ -73,7 +74,14 @@ export default function App() {
     const next = items.find((i) => i.status === 'queued');
     if (!next) return;
     busy.current = true;
-    patch(next.id, { status: 'processing', stage: 'Loading model', progress: 0 });
+    let fixed = blob;
+try { fixed = await recoverProduct(next.file, blob, 18, 2); } catch { /* keep AI result */ }
+patch(next.id, {
+  status: 'done', cutBlob: blob, fixedBlob: fixed,
+  cutUrl: URL.createObjectURL(blob),
+  fixedUrl: fixed === blob ? null : URL.createObjectURL(fixed),
+  progress: 1, stage: 'Done',
+});
     (async () => {
       try {
         if (gpu.current === null) {
@@ -113,7 +121,7 @@ export default function App() {
       for (const it of itemsRef.current) {
         if (it.status !== 'done') continue;
         try {
-          const blob = await renderOutput(it.cutBlob, settings);
+          const blob = await renderOutput(recover ? it.fixedBlob || it.cutBlob : it.cutBlob, settings);
           if (dead) return;
           const old = itemsRef.current.find((x) => x.id === it.id)?.outUrl;
           if (old) URL.revokeObjectURL(old);
