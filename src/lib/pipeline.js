@@ -31,9 +31,52 @@ function subjectBounds(img) {
 }
 
 /**
- * Resize a transparent PNG cutout into a 500x500 WebP.
- * opts: { mode: 'contain'|'cover'|'stretch', padding: 0-20 (%), bg: null|'#rrggbb', quality: 0.5-1, trim: bool }
+ * Resize a transparent PNG cutout into a SIZE x SIZE WebP.
+ * opts: { mode, padding (0-20 %), bg (null|'#rrggbb'), quality (0.5-1), trim, solid (0-1) }
  */
+export async function renderOutput(cutBlob, { mode, padding, bg, quality, trim, solid = 0 }) {
+  const img = await loadImage(cutBlob);
+  const full = { sx: 0, sy: 0, sw: img.naturalWidth, sh: img.naturalHeight };
+  const { sx, sy, sw, sh } = trim && mode === 'contain' ? subjectBounds(img) : full;
+
+  const layer = document.createElement('canvas');
+  layer.width = SIZE; layer.height = SIZE;
+  const lctx = layer.getContext('2d', { willReadFrequently: true });
+  lctx.imageSmoothingEnabled = true;
+  lctx.imageSmoothingQuality = 'high';
+
+  if (mode === 'stretch') {
+    lctx.drawImage(img, sx, sy, sw, sh, 0, 0, SIZE, SIZE);
+  } else if (mode === 'cover') {
+    const s = Math.max(SIZE / sw, SIZE / sh);
+    const cw = SIZE / s, ch = SIZE / s;
+    lctx.drawImage(img, sx + (sw - cw) / 2, sy + (sh - ch) / 2, cw, ch, 0, 0, SIZE, SIZE);
+  } else {
+    const avail = SIZE * (1 - (2 * padding) / 100);
+    const s = Math.min(avail / sw, avail / sh);
+    const dw = sw * s, dh = sh * s;
+    lctx.drawImage(img, sx, sy, sw, sh, (SIZE - dw) / 2, (SIZE - dh) / 2, dw, dh);
+  }
+
+  if (solid > 0) {
+    const data = lctx.getImageData(0, 0, SIZE, SIZE);
+    const px = data.data;
+    const k = 1 / (1 - 0.8 * solid);
+    for (let i = 3; i < px.length; i += 4) if (px[i]) px[i] = Math.min(255, px[i] * k);
+    lctx.putImageData(data, 0, 0);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE; canvas.height = SIZE;
+  const ctx = canvas.getContext('2d');
+  if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, SIZE, SIZE); }
+  ctx.drawImage(layer, 0, 0);
+
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/webp', quality));
+  if (!blob) throw new Error('Canvas export failed');
+  return blob;
+}
+
 // Restores product pixels the AI removed, for photos on a plain, uniform background.
 export async function recoverProduct(originalBlob, cutBlob, tol = 18, erode = 2) {
   const [orig, cut] = await Promise.all([loadImage(originalBlob), loadImage(cutBlob)]);
@@ -48,7 +91,6 @@ export async function recoverProduct(originalBlob, cutBlob, tol = 18, erode = 2)
   const o = grab(orig), k = grab(cut);
   const od = o.d.data, kd = k.d.data;
 
-  // Reference background color = average of the 4 corners; bail out if they differ
   const corners = [0, (w - 1) * 4, (h - 1) * w * 4, ((h - 1) * w + w - 1) * 4];
   const ref = [0, 1, 2].map((c) => corners.reduce((s, i) => s + od[i + c], 0) / 4);
   for (const i of corners) for (let c = 0; c < 3; c++) if (Math.abs(od[i + c] - ref[c]) > 20) return cutBlob;
@@ -56,7 +98,6 @@ export async function recoverProduct(originalBlob, cutBlob, tol = 18, erode = 2)
   const isBg = (p) =>
     Math.abs(od[p] - ref[0]) <= tol && Math.abs(od[p + 1] - ref[1]) <= tol && Math.abs(od[p + 2] - ref[2]) <= tol;
 
-  // Flood fill the background inward from every border pixel
   const bg = new Uint8Array(w * h);
   const stack = [];
   const push = (x, y) => {
@@ -74,9 +115,8 @@ export async function recoverProduct(originalBlob, cutBlob, tol = 18, erode = 2)
   }
   let count = 0;
   for (let i = 0; i < bg.length; i++) count += bg[i];
-  if (count < w * h * 0.05) return cutBlob; // no clear plain background found
+  if (count < w * h * 0.05) return cutBlob;
 
-  // Foreground = everything not reached; erode it so soft edges stay with the AI
   let fg = new Uint8Array(w * h);
   for (let i = 0; i < fg.length; i++) fg[i] = bg[i] ? 0 : 1;
   for (let r = 0; r < erode; r++) {
@@ -90,7 +130,6 @@ export async function recoverProduct(originalBlob, cutBlob, tol = 18, erode = 2)
     fg = next;
   }
 
-  // Repaint missing foreground pixels from the ORIGINAL image, fully opaque
   for (let n = 0; n < fg.length; n++) {
     const p = n * 4;
     if (fg[n] && kd[p + 3] < 255) {
