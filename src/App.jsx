@@ -216,7 +216,7 @@ export default function App() {
     <div className="min-h-screen bg-neutral-50 font-sans text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <header className="flex items-center justify-between border-b border-neutral-200 px-5 py-3 dark:border-neutral-800">
         <div>
-          <h1 className="text-lg font-bold tracking-tight">Cutout Studio</h1>
+          <h1 className="text-lg font-bold tracking-tight">Nanotek Cutout Studio</h1>
           <p className="text-xs text-neutral-500">Remove backgrounds, fit to {W}×{H}, export. Runs entirely in your browser.</p>
         </div>
         <div className="flex items-center gap-2">
