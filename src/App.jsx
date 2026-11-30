@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Upload, Download, Moon, Sun, Trash2, Loader2, AlertTriangle, Archive, Cpu, X } from 'lucide-react';
+import { Upload, Download, Moon, Sun, Trash2, Loader2, AlertTriangle, Archive, Cpu, X, ImagePlus, Brush, Link2, Unlink } from 'lucide-react';
 import JSZip from 'jszip';
 import { removeBackground } from '@imgly/background-removal';
-import { renderOutput, recoverProduct, SIZE } from './lib/pipeline';
+import { renderOutput, recoverProduct, MIME } from './lib/pipeline';
+import Retouch from './components/Retouch';
 import BeforeAfter from './components/BeforeAfter';
 
 const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp'];
@@ -12,6 +13,8 @@ const detectWebGPU = async () => {
   try { return !!navigator.gpu && !!(await navigator.gpu.requestAdapter()); } catch { return false; }
 };
 let uid = 0;
+const clampDim = (v) => Math.min(4096, Math.max(16, Math.round(+v) || 800));
+const field = 'w-full rounded-lg border border-neutral-300 bg-transparent px-2 py-1.5 text-sm dark:border-neutral-700';
 
 export default function App() {
   const [items, setItems] = useState([]);
@@ -30,9 +33,21 @@ export default function App() {
   const [quality, setQuality] = useState(90);
   const [solid, setSolid] = useState(0);
   const [recover, setRecover] = useState(true);
+  const [outW, setOutW] = useState('800');
+  const [outH, setOutH] = useState('800');
+  const [lock, setLock] = useState(true);
+  const [format, setFormat] = useState('webp');
+  const [bgImg, setBgImg] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const bgInputRef = useRef(null);
+  const W = clampDim(outW), H = clampDim(outH);
+  const ext = { webp: 'webp', png: 'png', jpeg: 'jpg' }[format];
 
-  const bg = bgKind === 'transparent' ? null : bgKind === 'custom' ? customBg : bgKind;
-  const settings = useMemo(() => ({ mode, padding, trim, bg, quality: quality / 100, solid: solid / 100 }), [mode, padding, trim, bg, quality, solid]);
+  const bg = bgKind === 'transparent' || bgKind === 'image' ? null : bgKind === 'custom' ? customBg : bgKind;
+  const settings = useMemo(
+    () => ({ mode, padding, trim, bg, bgImage: bgKind === 'image' ? bgImg?.img : null, quality: quality / 100, solid: solid / 100, width: W, height: H, format }),
+    [mode, padding, trim, bg, bgKind, bgImg, quality, solid, W, H, format]
+  );
 
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -115,6 +130,7 @@ export default function App() {
   }, [items, patch]);
 
   // ---- re-render outputs whenever settings change (debounced) ----
+  const editKey = items.map((i) => i.editUrl || '').join('|');
   const doneKey = items.filter((i) => i.status === 'done').map((i) => i.id).join(',');
   useEffect(() => {
     let dead = false;
@@ -122,21 +138,21 @@ export default function App() {
       for (const it of itemsRef.current) {
         if (it.status !== 'done') continue;
         try {
-          const blob = await renderOutput(recover ? it.fixedBlob || it.cutBlob : it.cutBlob, settings);
+          const blob = await renderOutput(it.editBlob || (recover ? it.fixedBlob || it.cutBlob : it.cutBlob), settings);
           if (dead) return;
           const old = itemsRef.current.find((x) => x.id === it.id)?.outUrl;
           if (old) URL.revokeObjectURL(old);
-          patch(it.id, { outBlob: blob, outUrl: URL.createObjectURL(blob), notWebp: blob.type !== 'image/webp' });
+          patch(it.id, { outBlob: blob, outUrl: URL.createObjectURL(blob), notWebp: blob.type !== MIME[format] });
         } catch (err) {
           patch(it.id, { error: err.message });
         }
       }
     }, 150);
     return () => { dead = true; clearTimeout(t); };
-  }, [settings, doneKey, patch, recover]);
+  }, [settings, doneKey, editKey, patch, recover]);
 
   // ---- cleanup ----
-  const revokeItem = (i) => [i.origUrl, i.cutUrl, i.fixedUrl, i.outUrl].forEach((u) => u && URL.revokeObjectURL(u));
+  const revokeItem = (i) => [i.origUrl, i.cutUrl, i.fixedUrl, i.editUrl, i.outUrl].forEach((u) => u && URL.revokeObjectURL(u));
   useEffect(() => () => itemsRef.current.forEach(revokeItem), []);
 
   const removeItem = (id) => {
@@ -147,8 +163,22 @@ export default function App() {
   };
   const reset = () => { items.forEach(revokeItem); setItems([]); setSelectedId(null); setErrors([]); };
 
+  // ---- optional background image ----
+  const bgRef = useRef(null);
+  bgRef.current = bgImg;
+  useEffect(() => () => { if (bgRef.current) URL.revokeObjectURL(bgRef.current.url); }, []);
+  const onBgFile = (f) => {
+    if (!f) return;
+    if (!ACCEPTED.includes(f.type)) { setErrors((e) => [...e, `“${f.name}” isn’t supported as a background. Use PNG, JPG or WebP.`]); return; }
+    const url = URL.createObjectURL(f), img = new Image();
+    img.onload = () => { if (bgRef.current) URL.revokeObjectURL(bgRef.current.url); setBgImg({ url, img }); setBgKind('image'); };
+    img.onerror = () => { URL.revokeObjectURL(url); setErrors((e) => [...e, 'Could not read that background image.']); };
+    img.src = url;
+  };
+  const clearBgImg = () => { if (bgImg) URL.revokeObjectURL(bgImg.url); setBgImg(null); if (bgKind === 'image') setBgKind('transparent'); };
+
   // ---- downloads ----
-  const outName = (it) => `${baseName(it.name)}-800.webp`;
+  const outName = (it) => `${baseName(it.name)}-${W}x${H}.${ext}`;
   const downloadOne = (it) => {
     const a = document.createElement('a');
     a.href = it.outUrl; a.download = outName(it); a.click();
@@ -160,13 +190,13 @@ export default function App() {
       const zip = new JSZip(), seen = {};
       for (const it of ready) {
         let n = outName(it);
-        if (seen[n]) n = n.replace('.webp', `-${seen[n]++}.webp`); else seen[n] = 1;
+        if (seen[n]) n = n.replace(/\.(\w+)$/, `-${seen[n]++}.$1`); else seen[n] = 1;
         zip.file(n, it.outBlob);
       }
       const blob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = 'cutouts-800.zip'; a.click();
+      a.href = url; a.download = 'cutouts.zip'; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
     } finally { setZipping(false); }
   };
@@ -186,8 +216,8 @@ export default function App() {
     <div className="min-h-screen bg-neutral-50 font-sans text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <header className="flex items-center justify-between border-b border-neutral-200 px-5 py-3 dark:border-neutral-800">
         <div>
-          <h1 className="text-lg font-bold tracking-tight">Nanotek Cutout Studio</h1>
-          <p className="text-xs text-neutral-500">Remove backgrounds, fit to {SIZE}×{SIZE}, export WebP. Runs entirely in your browser.</p>
+          <h1 className="text-lg font-bold tracking-tight">Cutout Studio</h1>
+          <p className="text-xs text-neutral-500">Remove backgrounds, fit to {W}×{H}, export. Runs entirely in your browser.</p>
         </div>
         <div className="flex items-center gap-2">
           <span className="hidden items-center gap-1.5 rounded-full border border-neutral-300 px-2.5 py-1 text-xs dark:border-neutral-700 sm:inline-flex">
@@ -203,7 +233,33 @@ export default function App() {
         {/* ---------- settings ---------- */}
         <aside className="space-y-6 lg:sticky lg:top-5 lg:self-start">
           <section>
-            <h2 className="mb-2 text-sm font-semibold">Fit to {SIZE}×{SIZE}</h2>
+            <h2 className="mb-2 text-sm font-semibold">Export size</h2>
+            <div className="flex items-center gap-2">
+              <input type="number" min="16" max="4096" value={outW} aria-label="Width in pixels" className={field}
+                onChange={(e) => { setOutW(e.target.value); if (lock) setOutH(e.target.value); }} />
+              <button className="btn btn-ghost px-2" onClick={() => setLock((l) => !l)} aria-label="Link width and height" title="Link width and height">
+                {lock ? <Link2 size={16} /> : <Unlink size={16} />}
+              </button>
+              <input type="number" min="16" max="4096" value={outH} aria-label="Height in pixels" className={field}
+                onChange={(e) => { setOutH(e.target.value); if (lock) setOutW(e.target.value); }} />
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[500, 800, 1000, 1200, 2000].map((n) => (
+                <button key={n} onClick={() => { setOutW(String(n)); setOutH(String(n)); }}
+                  className="rounded-full border border-neutral-300 px-2.5 py-0.5 text-xs hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800">{n}</button>
+              ))}
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-neutral-200 p-1 dark:bg-neutral-800" role="radiogroup" aria-label="Format">
+              {[['webp', 'WebP'], ['png', 'PNG'], ['jpeg', 'JPG']].map(([v, l]) => (
+                <button key={v} role="radio" aria-checked={format === v} onClick={() => setFormat(v)}
+                  className={`rounded-md py-1.5 text-sm font-medium ${format === v ? 'bg-white shadow dark:bg-neutral-950' : 'text-neutral-500'}`}>{l}</button>
+              ))}
+            </div>
+            {format === 'jpeg' && <p className="mt-1 text-xs text-neutral-500">JPG has no transparency, so empty areas become white unless you choose a background.</p>}
+          </section>
+
+          <section>
+            <h2 className="mb-2 text-sm font-semibold">Fit to {W}×{H}</h2>
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-neutral-200 p-1 dark:bg-neutral-800" role="radiogroup">
               {[['contain', 'Contain'], ['cover', 'Cover'], ['stretch', 'Stretch']].map(([v, l]) => (
                 <button key={v} role="radio" aria-checked={mode === v} onClick={() => setMode(v)}
@@ -263,9 +319,24 @@ export default function App() {
           </section>
 
           <section>
+            <h2 className="mb-2 text-sm font-semibold">Background image <span className="font-normal text-neutral-500">(optional)</span></h2>
+            <div className="flex items-center gap-2">
+              <button className="btn btn-ghost" onClick={() => bgInputRef.current?.click()}><ImagePlus size={16} /> {bgImg ? 'Replace' : 'Upload'}</button>
+              {bgImg && (
+                <button onClick={() => setBgKind('image')} aria-label="Use background image"
+                  className={`h-9 w-9 overflow-hidden rounded-lg border-2 ${bgKind === 'image' ? 'border-accent' : 'border-neutral-300 dark:border-neutral-600'}`}>
+                  <img src={bgImg.url} alt="" className="h-full w-full object-cover" />
+                </button>
+              )}
+              {bgImg && <button className="btn btn-ghost" onClick={clearBgImg}>Remove</button>}
+            </div>
+            <input ref={bgInputRef} type="file" accept={ACCEPTED.join(',')} hidden onChange={(e) => { onBgFile(e.target.files[0]); e.target.value = ''; }} />
+          </section>
+
+          <section>
             <label className="block text-sm font-semibold">
-              <span className="flex justify-between"><span>WebP quality</span><span className="tabular-nums text-neutral-500">{quality}%</span></span>
-              <input type="range" min="50" max="100" value={quality} onChange={(e) => setQuality(+e.target.value)} className="mt-2 w-full accent-accent" />
+              <span className="flex justify-between"><span>Quality{format === 'png' ? ' (n/a for PNG)' : ''}</span><span className="tabular-nums text-neutral-500">{quality}%</span></span>
+              <input type="range" min="50" max="100" value={quality} disabled={format === 'png'} onChange={(e) => setQuality(+e.target.value)} className="mt-2 w-full accent-accent" />
             </label>
           </section>
 
@@ -307,7 +378,7 @@ export default function App() {
               <div>
                 <h2 className="mb-2 text-sm font-semibold">Edge check <span className="font-normal text-neutral-500">· drag to compare</span></h2>
                 {selected.cutUrl ? (
-                  <BeforeAfter before={selected.origUrl} after={(recover && selected.fixedUrl) || selected.cutUrl} />
+                  <BeforeAfter before={selected.origUrl} after={selected.editUrl || (recover && selected.fixedUrl) || selected.cutUrl} />
                 ) : (
                   <div className="checker flex aspect-square items-center justify-center rounded-xl border border-neutral-200 dark:border-neutral-800">
                     <ProgressCard item={selected} />
@@ -315,21 +386,24 @@ export default function App() {
                 )}
               </div>
               <div>
-                <h2 className="mb-2 text-sm font-semibold">Result · {SIZE}×{SIZE} WebP</h2>
+                <h2 className="mb-2 text-sm font-semibold">Result · {W}×{H} {ext.toUpperCase()}</h2>
                 <div className="checker aspect-square overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800">
                   {selected.outUrl && <img src={selected.outUrl} alt="Result" className="h-full w-full object-contain" />}
                 </div>
                 {selected.outBlob && (
-                  <div className="mt-3 flex items-center justify-between gap-3">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                     <p className="text-sm">
                       <span className="font-semibold tabular-nums">{kb(selected.outBlob.size)}</span>
                       <span className="text-neutral-500"> vs {kb(selected.file.size)} original ({Math.round((1 - selected.outBlob.size / selected.file.size) * 100)}% smaller)</span>
                     </p>
-                    <button className="btn btn-primary" onClick={() => downloadOne(selected)}><Download size={16} /> Download WebP</button>
+                    <div className="flex gap-2">
+                      <button className="btn btn-ghost" onClick={() => setEditing(true)}><Brush size={16} /> Retouch</button>
+                      <button className="btn btn-primary" onClick={() => downloadOne(selected)}><Download size={16} /> Download {ext.toUpperCase()}</button>
+                    </div>
                   </div>
                 )}
                 {selected.notWebp && (
-                  <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">This browser can’t encode WebP and produced {selected.outBlob.type || 'another format'} instead. Try Chrome, Edge or Firefox.</p>
+                  <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">This browser can’t encode this format and produced {selected.outBlob.type || 'another format'} instead. Try Chrome, Edge or Firefox.</p>
                 )}
               </div>
             </section>
@@ -367,6 +441,21 @@ export default function App() {
           )}
         </main>
       </div>
+      {editing && selected?.cutUrl && (
+        <Retouch
+          origUrl={selected.origUrl}
+          baseUrl={selected.editUrl || (recover && selected.fixedUrl) || selected.cutUrl}
+          onClose={() => setEditing(false)}
+          onSave={(blob) => {
+            if (selected.editUrl) URL.revokeObjectURL(selected.editUrl);
+            patch(selected.id, { editBlob: blob, editUrl: URL.createObjectURL(blob) });
+          }}
+          onReset={() => {
+            if (selected.editUrl) URL.revokeObjectURL(selected.editUrl);
+            patch(selected.id, { editBlob: null, editUrl: null });
+          }}
+        />
+      )}
     </div>
   );
 }
