@@ -3,7 +3,7 @@
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 export async function runGemini(env, { task, image, mime = 'image/jpeg', prompt = '', aspect = '1:1' }) {
-  const key = env.GEMINI_API_KEY;
+  const key = (env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
   if (!key) throw new Error('GEMINI_API_KEY is not set on the server. Add it to .env (local) or Vercel env vars.');
 
   let model, body;
