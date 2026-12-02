@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Upload, Download, Moon, Sun, Trash2, Loader2, AlertTriangle, Archive, Cpu, X, ImagePlus, Brush, Link2, Unlink } from 'lucide-react';
+import { Upload, Download, Moon, Sun, Trash2, Loader2, AlertTriangle, Archive, Cpu, X, ImagePlus, Sparkles, Brush, Link2, Unlink } from 'lucide-react';
 import JSZip from 'jszip';
 import { removeBackground } from '@imgly/background-removal';
 import { renderOutput, recoverProduct, MIME } from './lib/pipeline';
 import Retouch from './components/Retouch';
+import { geminiCutout, geminiBackground } from './lib/gemini';
 import BeforeAfter from './components/BeforeAfter';
 
 const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp'];
@@ -40,6 +41,9 @@ export default function App() {
   const [bgImg, setBgImg] = useState(null);
   const [editing, setEditing] = useState(false);
   const bgInputRef = useRef(null);
+  const [geminiBusy, setGeminiBusy] = useState(null);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
   const W = clampDim(outW), H = clampDim(outH);
   const ext = { webp: 'webp', png: 'png', jpeg: 'jpg' }[format];
 
@@ -177,6 +181,25 @@ export default function App() {
   };
   const clearBgImg = () => { if (bgImg) URL.revokeObjectURL(bgImg.url); setBgImg(null); if (bgKind === 'image') setBgKind('transparent'); };
 
+  // ---- Gemini ----
+  const runCutout = async (it) => {
+    setGeminiBusy(it.id);
+    try {
+      const blob = await geminiCutout(it.file);
+      if (it.editUrl) URL.revokeObjectURL(it.editUrl);
+      patch(it.id, { editBlob: blob, editUrl: URL.createObjectURL(blob) });
+    } catch (e) { setErrors((p) => [...p, `Gemini cutout failed: ${e.message}`]); }
+    finally { setGeminiBusy(null); }
+  };
+  const runBackground = async () => {
+    setAiBusy(true);
+    try {
+      const blob = await geminiBackground(aiPrompt, W, H);
+      onBgFile(new File([blob], 'ai-background.png', { type: blob.type }));
+    } catch (e) { setErrors((p) => [...p, `Gemini background failed: ${e.message}`]); }
+    finally { setAiBusy(false); }
+  };
+
   // ---- downloads ----
   const outName = (it) => `${baseName(it.name)}-${W}x${H}.${ext}`;
   const downloadOne = (it) => {
@@ -216,7 +239,7 @@ export default function App() {
     <div className="min-h-screen bg-neutral-50 font-sans text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <header className="flex items-center justify-between border-b border-neutral-200 px-5 py-3 dark:border-neutral-800">
         <div>
-          <h1 className="text-lg font-bold tracking-tight">Nanotek Cutout Studio</h1>
+          <h1 className="text-lg font-bold tracking-tight">Cutout Studio</h1>
           <p className="text-xs text-neutral-500">Remove backgrounds, fit to {W}×{H}, export. Runs entirely in your browser.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -334,6 +357,16 @@ export default function App() {
           </section>
 
           <section>
+            <h2 className="mb-2 text-sm font-semibold">AI background <span className="font-normal text-neutral-500">(Gemini)</span></h2>
+            <textarea rows="2" value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)}
+              placeholder="e.g. clean wooden desk, soft morning light" className={field} />
+            <button className="btn btn-ghost mt-2 w-full" disabled={aiBusy || !aiPrompt.trim()} onClick={runBackground}>
+              {aiBusy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} Generate background
+            </button>
+            <p className="mt-1 text-xs text-neutral-500">Creates an empty scene at your export ratio. Your product is placed on top untouched.</p>
+          </section>
+
+          <section>
             <label className="block text-sm font-semibold">
               <span className="flex justify-between"><span>Quality{format === 'png' ? ' (n/a for PNG)' : ''}</span><span className="tabular-nums text-neutral-500">{quality}%</span></span>
               <input type="range" min="50" max="100" value={quality} disabled={format === 'png'} onChange={(e) => setQuality(+e.target.value)} className="mt-2 w-full accent-accent" />
@@ -396,7 +429,10 @@ export default function App() {
                       <span className="font-semibold tabular-nums">{kb(selected.outBlob.size)}</span>
                       <span className="text-neutral-500"> vs {kb(selected.file.size)} original ({Math.round((1 - selected.outBlob.size / selected.file.size) * 100)}% smaller)</span>
                     </p>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      <button className="btn btn-ghost" disabled={geminiBusy === selected.id} onClick={() => runCutout(selected)} title="Use Gemini to find the product">
+                        {geminiBusy === selected.id ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} Gemini cutout
+                      </button>
                       <button className="btn btn-ghost" onClick={() => setEditing(true)}><Brush size={16} /> Retouch</button>
                       <button className="btn btn-primary" onClick={() => downloadOne(selected)}><Download size={16} /> Download {ext.toUpperCase()}</button>
                     </div>
