@@ -15,7 +15,7 @@ model = env.GEMINI_SEG_MODEL || 'gemini-3.5-flash-lite';
         { inlineData: { mimeType: mime, data: image } },
         { text: 'Give the segmentation masks for the main product, including all of its parts and any accessories shown with it, but not the background, shadows or watermarks. Output a JSON list of segmentation masks where each entry contains the 2D bounding box in the key "box_2d", the segmentation mask in key "mask", and the text label in the key "label".' },
       ] }],
-      generationConfig: { thinkingConfig: { thinkingBudget: 0 }, responseMimeType: 'application/json' },
+      generationConfig: { responseMimeType: 'application/json' },
     };
   } else if (task === 'background') {
     if (!prompt.trim()) throw new Error('Describe the background you want');
