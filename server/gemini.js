@@ -32,7 +32,7 @@ model = env.GEMINI_SEG_MODEL || 'gemini-3.5-flash-lite';
     body: JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error?.message || `Gemini error ${r.status}`);
+  if (!r.ok) throw new Error(`${j.error?.message || 'Gemini error ' + r.status} ${JSON.stringify(j.error?.details || '')}`.slice(0, 400));
   const parts = j.candidates?.[0]?.content?.parts || [];
 
   if (task === 'cutout') {
