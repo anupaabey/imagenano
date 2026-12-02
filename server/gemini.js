@@ -9,7 +9,7 @@ export async function runGemini(env, { task, image, mime = 'image/jpeg', prompt 
   let model, body;
   if (task === 'cutout') {
     if (!image) throw new Error('No image provided');
-    model = env.GEMINI_SEG_MODEL || 'gemini-2.5-flash';
+model = env.GEMINI_SEG_MODEL || 'gemini-3.5-flash-lite';
     body = {
       contents: [{ parts: [
         { inlineData: { mimeType: mime, data: image } },
@@ -19,7 +19,7 @@ export async function runGemini(env, { task, image, mime = 'image/jpeg', prompt 
     };
   } else if (task === 'background') {
     if (!prompt.trim()) throw new Error('Describe the background you want');
-    model = env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
+    model = env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image';
     body = {
       contents: [{ parts: [{ text: `Create a photorealistic backdrop for product photography: ${prompt.slice(0, 400)}. The scene must be empty: no products, people, text or logos. Keep a clear open area in the center where a product can be placed. Soft, even lighting.` }] }],
       generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect } },
