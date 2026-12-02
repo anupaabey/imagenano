@@ -29,25 +29,36 @@ export async function geminiCutout(file) {
   const { masks } = await post({ task: 'cutout', image: base64, mime: 'image/jpeg' });
   if (!Array.isArray(masks) || !masks.length) throw new Error('Gemini could not find the product in this image.');
 
+    console.log('Gemini masks:', masks.map((m) => ({ box: m.box_2d, label: m.label, maskStart: String(m.mask || '').slice(0, 40) })));
+
   const alpha = new Float32Array(w * h);
   for (const m of masks) {
     if (!m.mask || !m.box_2d) continue;
-    const [y0, x0, y1, x1] = m.box_2d;
+    const [a, b, c, e] = m.box_2d.map(Number);
+    const y0 = Math.min(a, c), y1 = Math.max(a, c), x0 = Math.min(b, e), x1 = Math.max(b, e);
     const bx = Math.max(0, Math.round((x0 / 1000) * w)), by = Math.max(0, Math.round((y0 / 1000) * h));
     const bw = Math.min(w, Math.round((x1 / 1000) * w)) - bx, bh = Math.min(h, Math.round((y1 / 1000) * h)) - by;
     if (bw < 2 || bh < 2) continue;
     const mi = await dataImage(m.mask.startsWith('data:') ? m.mask : `data:image/png;base64,${m.mask}`);
-    const c = document.createElement('canvas'); c.width = bw; c.height = bh;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
+    const cv = document.createElement('canvas'); cv.width = bw; cv.height = bh;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(mi, 0, 0, bw, bh);
-    const d = ctx.getImageData(0, 0, bw, bh).data;
+    const px = ctx.getImageData(0, 0, bw, bh).data;
+    // Some masks are grayscale, others are white/black on a transparent background
+    let useAlpha = false;
+    for (let i = 3; i < px.length; i += 4) if (px[i] < 250) { useAlpha = true; break; }
     for (let y = 0; y < bh; y++)
       for (let x = 0; x < bw; x++) {
-        const i = (by + y) * w + bx + x, a = smooth(d[(y * bw + x) * 4]);
-        if (a > alpha[i]) alpha[i] = a;
+        const k = (y * bw + x) * 4;
+        const v = smooth(useAlpha ? px[k + 3] : px[k]);
+        const i = (by + y) * w + bx + x;
+        if (v > alpha[i]) alpha[i] = v;
       }
   }
+  let covered = 0;
+  for (let i = 0; i < alpha.length; i++) if (alpha[i] > 0.5) covered++;
+  if (covered < w * h * 0.005) throw new Error('Gemini returned an empty mask. Try again, or set GEMINI_SEG_MODEL=gemini-3.5-flash in .env.');
 
   const out = document.createElement('canvas'); out.width = w; out.height = h;
   const octx = out.getContext('2d', { willReadFrequently: true });
